@@ -30,6 +30,21 @@ wanted to customize the location of the cache, for example, this code can be add
 
 Setting any property of the default cache will impact all future calls.
 
+Files on Disk
+-------------
+
+2MASS filenames are not unique, so a 2MASS file is kept in a folder named after the ``uniqueid`` of its
+identifier, e.g. ``astro/2mass/allsky/19980420.n.55/hi0550138.fits``. Files that earlier versions wrote
+directly into ``astro/2mass/allsky/`` are never read, since any of them may be another image; they can be
+deleted by hand.
+
+A download is written to a temporary ``.part`` file and renamed when it is complete. A ``.part`` file left
+by a process that was killed is never read and can be deleted.
+
+A file that an earlier version left cut short cannot be told from a whole one (an empty file excepted, which
+is fetched again). If a cached file does not read correctly, delete it and it is fetched again;
+``gzip -t``, ``bzip2 -t`` or ``unzip -t`` checks a compressed one.
+
 Users can implement their own caching schemes for custom behavior. For example, the cache location might be selected such that
 it can be shared across multiple servers (e.g. in a cloud computing environment). A cache that can potentially have millions
 of files might want to specify a custom subdirectory scheme. For example, the caching of astornomical data might be saved

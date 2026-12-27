@@ -173,6 +173,19 @@ class SciDDCacheManager(SciDDCacheManagerBase):
 			match = re.search(r"^([^/]+)/file/(.+)", p)
 			if match:
 				p = f"{match.group(1)}/{match.group(2)}"
+
+			# Where filenames are not unique (2MASS), "uniqueid" says which file is meant,
+			# so each value has a folder of its own. An identifier without it must not be
+			# given the dataset's folder, where earlier versions kept files of every value.
+			unique_id = sci_dd.pathParameters(field="uniqueid")
+			if unique_id is None:
+				if not getattr(sci_dd, "filenamesUniqueInDataset", True):
+					p = f"{p}/no-uniqueid"
+			elif unique_id in ["", ".", ".."] or "/" in unique_id:
+				raise ValueError(f"The 'uniqueid' of this identifier is not a valid value: '{sci_dd}'")
+			else:
+				p = f"{p}/{unique_id}"
+
 			sci_dd._path_within_cache[self] = p
 			#logger.debug(f" path_within_cache = '{p}'")
 			return p

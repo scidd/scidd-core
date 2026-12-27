@@ -6,12 +6,14 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+import requests
 
 from scidd.core import SciDD, SciDDCacheManager
 from scidd.core.exc import FileResourceCouldNotBeFound
 
 DATA = b"SIMPLE  =                    T"
 FORBIDDEN = b"403"
+CUT = object() # marks a body whose transfer ends early: (CUT, body)
 
 def zipped(data):
 	buffer = io.BytesIO()
@@ -31,7 +33,9 @@ def archive():
 				self.end_headers()
 				return
 			body = files.get(self.path)
-			status = 200
+			status, cut = 200, False
+			if isinstance(body, tuple):
+				body, cut = body[1], True
 			if body is None:
 				status, body = 404, b""
 			elif body == FORBIDDEN:
@@ -39,7 +43,7 @@ def archive():
 			self.send_response(status)
 			self.send_header("Content-Length", str(len(body)))
 			self.end_headers()
-			self.wfile.write(body)
+			self.wfile.write(body[:len(body) // 2] if cut else body) # HTTP/1.0: the connection then closes
 		do_HEAD = do_GET
 		def log_message(self, *args):
 			pass
@@ -51,8 +55,8 @@ def archive():
 	thread.join()
 	server.server_close()
 
-def file_resource(url, tmp_path, decompress=False):
-	s = SciDD("scidd:/astro/file/galex/gr6/x.fits")
+def file_resource(url, tmp_path, decompress=False, identifier="scidd:/astro/file/galex/gr6/x.fits"):
+	s = SciDD(identifier)
 	s.cache = SciDDCacheManager(path=tmp_path)
 	s.cache.decompressDownloads = decompress
 	s._url = url
@@ -121,8 +125,8 @@ def test_download_decompresses_though_a_compressed_copy_is_cached(archive, tmp_p
 	assert s.filepath == path
 
 def test_download_does_not_take_a_compressed_copy_as_this_file(archive, tmp_path):
-	# 2MASS identifiers that differ only in "uniqueid" share a cache path, and a cut
-	# download leaves a short file there: downloadTo must fetch, not trust the name
+	# the cached copy is another file than the uncompressed one asked for:
+	# downloadTo must fetch, not trust the name
 	base, files = archive
 	files["/x.fits.gz"] = b"first"
 	s = file_resource(base + "/x.fits.gz", tmp_path)
@@ -131,3 +135,58 @@ def test_download_does_not_take_a_compressed_copy_as_this_file(archive, tmp_path
 
 	assert not s.isInCache()
 	assert s.downloadTo().read_bytes() == b"second"
+
+@pytest.mark.parametrize("name, body, decompress", [
+	("/x.fits", DATA, False),
+	("/x.fits.gz", gzip.compress(DATA), False),
+	("/x.fits.gz", gzip.compress(DATA), True),
+], ids=["plain", "kept-compressed", "decompressed"])
+def test_a_cut_download_is_not_kept(archive, tmp_path, name, body, decompress):
+	base, files = archive
+	files[name] = (CUT, body)
+	s = file_resource(base + name, tmp_path, decompress)
+
+	for _ in range(2): # the second call must not find what the first one left
+		with pytest.raises(requests.exceptions.ChunkedEncodingError):
+			s.filepath
+	assert [p for p in tmp_path.rglob("*") if p.is_file()] == []
+
+	files[name] = body
+	assert s.filepath.read_bytes() == (DATA if decompress else body)
+
+def test_an_empty_cached_file_is_fetched_again(archive, tmp_path):
+	base, files = archive
+	files["/x.fits"] = DATA
+	s = file_resource(base + "/x.fits", tmp_path)
+	folder = tmp_path / s.pathWithinCache()
+	folder.mkdir(parents=True)
+	(folder / "x.fits").touch()
+	(folder / "x.fits.gz").touch()
+
+	assert s.filepath.read_bytes() == DATA
+
+@pytest.mark.parametrize("first, second", [
+	(";uniqueid=19980420.n.55", ";uniqueid=20000116.n.55"),
+	(";uniqueid=19980420.n.55#1", ""),
+], ids=["two-scans", "no-uniqueid"])
+def test_2mass_files_of_one_name_are_kept_apart(archive, tmp_path, first, second):
+	base, files = archive
+	files.update({"/a/hi0550138.fits": b"first image", "/b/hi0550138.fits": b"second image"})
+	# where earlier versions put every 2MASS file of this name: it may be either image
+	shared = tmp_path / "astro" / "2mass" / "allsky" / "hi0550138.fits"
+	shared.parent.mkdir(parents=True)
+	shared.write_bytes(b"old file of an unknown image")
+	name = "scidd:/astro/file/2mass/allsky/hi0550138.fits"
+
+	a = file_resource(base + "/a/hi0550138.fits", tmp_path, identifier=name + first)
+	b = file_resource(base + "/b/hi0550138.fits", tmp_path, identifier=name + second)
+
+	assert (a.filepath.read_bytes(), b.filepath.read_bytes()) == (b"first image", b"second image")
+	assert shared.read_bytes() == b"old file of an unknown image"
+
+@pytest.mark.parametrize("unique_id", ["", "..", "../19980420.n.55"])
+def test_a_uniqueid_that_is_not_a_folder_name_is_refused(tmp_path, unique_id):
+	s = file_resource("http://127.0.0.1:9/x", tmp_path, identifier=f"scidd:/astro/file/2mass/allsky/x.fits;uniqueid={unique_id}")
+
+	with pytest.raises(ValueError):
+		s.filepath

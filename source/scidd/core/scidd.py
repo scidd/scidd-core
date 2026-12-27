@@ -11,6 +11,7 @@ import bz2
 import pdb
 import gzip
 import time
+import uuid
 import urllib
 import pathlib
 from typing import Union
@@ -345,9 +346,9 @@ class SciDDFileResource:
 		on a SciDD object will cause the associated file to be downloaded if it's not found on disk.
 		'''
 		if self._filepath is None:
-			# already in cache?
+			# already in cache? An empty file is what an interrupted download left, not the file.
 			expected_filepath = self.cache.path / self.pathWithinCache() / self.filename
-			if expected_filepath.exists():
+			if expected_filepath.exists() and expected_filepath.stat().st_size > 0:
 				self._filepath = expected_filepath
 				#logger.debug(f'Found in cache: "{expected_filepath}"')
 				return self._filepath
@@ -357,7 +358,7 @@ class SciDDFileResource:
 			for ext in COMPRESSED_DOT_FILE_EXTENSIONS:
 				path = expected_filepath.parent / f"{expected_filepath.name}{ext}"
 				logger.debug(f"checking: {path}")
-				if path.exists():
+				if path.exists() and path.stat().st_size > 0:
 					self._filepath = path
 					return self._filepath
 
@@ -498,10 +499,15 @@ class SciDDFileResource:
 				raise NotImplementedError(f"The archive refused access (status 403), which may also mean it has no such file; tried: {', '.join(candidates)}")
 			raise exc.FileResourceCouldNotBeFound(f"No file found at the URL the resolver gave, nor under another compression; tried: {', '.join(candidates)}")
 
+		# raise, rather than end quietly, if fewer bytes arrive than the server said it would send
+		response.raw.enforce_content_length = True
+
 		# check status to remote connection
 		try:
 			response.raise_for_status() # request "requests.HTTPError" exception if 400 <= status_code <= 600
 		except requests.HTTPError:
+			raise NotImplementedError(f"Encountered status {response.status_code} in file download request for '{candidate}', but not handled.")
+		if response.status_code != 200: # e.g. 204 or 206, which do not carry the whole file
 			raise NotImplementedError(f"Encountered status {response.status_code} in file download request for '{candidate}', but not handled.")
 
 		if candidate != url:
@@ -514,24 +520,33 @@ class SciDDFileResource:
 			name = self.filename
 			if name.lower().endswith(ext):
 				name = name[:-len(ext)]
-			destination_file = path / name
-			destination_file.write_bytes(self._decompress(data=response.content, ext=ext, url=candidate))
+			chunks = [self._decompress(data=response.content, ext=ext, url=candidate)]
 		else:
 			# A query string is not part of the file's name, where the path gives the name;
 			# otherwise (e.g. a download service) it is what tells two files apart.
 			name = os.path.basename(urllib.parse.urlsplit(candidate).path)
 			if name not in [self.filename] + [self.filename + e for e in COMPRESSED_DOT_FILE_EXTENSIONS]:
 				name = os.path.basename(candidate)
-			destination_file = path / name
 			# stream data straight to disk instead of loading whole file into RAM
 			# Ref: https://2.python-requests.org//en/latest/user/quickstart/#raw-response-content
-			with open(destination_file, mode='wb') as f:
-				for chunk in response.iter_content(chunk_size=io.DEFAULT_BUFFER_SIZE):
-					# chunk_size in bytes
-					f.write(chunk)
+			chunks = response.iter_content(chunk_size=io.DEFAULT_BUFFER_SIZE) # size in bytes
+		destination_file = path / name
 
-		# set file time to that on server
-		set_file_time_to_last_modified(destination_file, response)
+		# Written under a name of its own and renamed only when whole, so no part of a file
+		# is ever found under the file's name, and two processes do not write into each other.
+		partial_file = path / f".{uuid.uuid4().hex}.part"
+		try:
+			with open(partial_file, mode='xb') as f:
+				for chunk in chunks:
+					f.write(chunk)
+			if partial_file.stat().st_size == 0:
+				raise NotImplementedError(f"The file at '{candidate}' is empty.")
+			# set file time to that on server
+			set_file_time_to_last_modified(partial_file, response)
+			os.replace(partial_file, destination_file)
+		finally:
+			partial_file.unlink(missing_ok=True)
+
 		if path == self.cache.path / self.pathWithinCache():
 			self._filepath = destination_file # "filepath" is the file just fetched
 		return destination_file
