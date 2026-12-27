@@ -56,7 +56,7 @@ def test_galex_resolve_filenames(temporary_cache, sci_dd, url):
 	# check resource exists; the archive redirects http to https for the same file
 	r = requests.head(url, allow_redirects=True)
 	assert r.status_code == requests.codes.ok
-	assert r.url.split("//")[1] == url.split("//")[1]
+	assert r.url in (url, url.replace("http://", "https://", 1))
 
 @pytest.mark.parametrize("sci_dd, url", expected_results_galex_scidd_to_url)
 def test_galex_download_files(temporary_cache, sci_dd, url):
