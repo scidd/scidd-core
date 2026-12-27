@@ -466,11 +466,13 @@ class SciDDFileResource:
 		# Archives change what they compress, so a file that is not at the given URL
 		# is looked for under other compressions, or none, before giving up.
 		url = self.url
-		stem, ext = os.path.splitext(url)
+		parts = urllib.parse.urlsplit(url) # only the path names the file; a query string is kept as it is
+		stem, ext = os.path.splitext(parts.path)
 		if ext.lower() in COMPRESSED_DOT_FILE_EXTENSIONS:
-			candidates = [url, stem] + [stem + e for e in COMPRESSED_DOT_FILE_EXTENSIONS if e != ext.lower()]
+			other_paths = [stem] + [stem + e for e in COMPRESSED_DOT_FILE_EXTENSIONS if e != ext.lower()]
 		else:
-			candidates = [url] + [url + e for e in COMPRESSED_DOT_FILE_EXTENSIONS]
+			other_paths = [parts.path + e for e in COMPRESSED_DOT_FILE_EXTENSIONS]
+		candidates = [url] + [urllib.parse.urlunsplit(parts._replace(path=p)) for p in other_paths]
 
 		for candidate in candidates:
 			try:
@@ -499,7 +501,7 @@ class SciDDFileResource:
 		if candidate != url:
 			logger.warning(f"The Trillian API expected a file to be located at '{url}'; found instead at '{candidate}'.")
 
-		ext = os.path.splitext(candidate)[1].lower()
+		ext = os.path.splitext(urllib.parse.urlsplit(candidate).path)[1].lower()
 		if ext in COMPRESSED_DOT_FILE_EXTENSIONS and self.cache.decompressDownloads:
 			name = self.filename
 			if name.lower().endswith(ext):

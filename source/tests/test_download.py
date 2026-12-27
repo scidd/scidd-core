@@ -60,7 +60,8 @@ def file_resource(url, tmp_path, decompress=False):
 	("/x.fits.gz", "/x.fits.bz2", bz2.compress(DATA), True, "x.fits", DATA),
 	("/x.fits", "/x.fits.zip", zipped(DATA), True, "x.fits", DATA),
 	("/moved/x.fits", "/x.fits.gz", gzip.compress(DATA), False, "x.fits.gz", gzip.compress(DATA)),
-], ids=["remove-gz", "add-gz", "add-gz-decompress", "gz-decompress", "gz-to-bz2", "add-zip-decompress", "redirect"])
+	("/x.fits?key=1", "/x.fits.gz?key=1", gzip.compress(DATA), True, "x.fits", DATA),
+], ids=["remove-gz", "add-gz", "add-gz-decompress", "gz-decompress", "gz-to-bz2", "add-zip-decompress", "redirect", "query-string"])
 def test_download_tries_other_compressions(archive, tmp_path, expected_url, served_name, body, decompress, saved_name, saved):
 	base, files = archive
 	files[served_name] = body
