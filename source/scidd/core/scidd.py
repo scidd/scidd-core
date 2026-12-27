@@ -411,14 +411,15 @@ class SciDDFileResource:
 		'''
 		# If the file is found, sets self._filepath if not already set.
 		full_path = self.cache.path / self.pathWithinCache() / self.filename
-		if full_path.exists():
-			if full_path.stat().st_size == 0:
-				# possible error in earlier run
-				full_path.unlink(missing_ok=True) # delete zero length file (won't be missing here!)
-				return False
-			return True
-		else:
-			return False
+		# the same names "filepath" accepts: the file may have been kept compressed
+		for path in [full_path] + [full_path.parent / f"{full_path.name}{ext}" for ext in COMPRESSED_DOT_FILE_EXTENSIONS]:
+			if path.exists():
+				if path.stat().st_size == 0:
+					# possible error in earlier run
+					path.unlink(missing_ok=True) # delete zero length file (won't be missing here!)
+				else:
+					return True
+		return False
 
 	@property
 	def uncompressedSize(self) -> astropy.units.quantity.Quantity:

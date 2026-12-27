@@ -70,6 +70,7 @@ def test_download_tries_other_compressions(archive, tmp_path, expected_url, serv
 	path = s.filepath
 
 	assert (path.name, path.read_bytes()) == (saved_name, saved)
+	assert s.isInCache()
 	assert file_resource(base + "/gone", tmp_path, decompress).filepath == path # found in the cache
 
 def test_download_to_a_given_directory(archive, tmp_path):
