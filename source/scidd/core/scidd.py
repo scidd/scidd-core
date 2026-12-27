@@ -11,7 +11,6 @@ import bz2
 import pdb
 import gzip
 import time
-import shutil
 import urllib
 import pathlib
 from typing import Union
@@ -464,194 +463,81 @@ class SciDDFileResource:
 		else:
 			path.mkdir(parents=True)
 
+		# Archives change what they compress, so a file that is not at the given URL
+		# is looked for under other compressions, or none, before giving up.
 		url = self.url
-		ext = os.path.splitext(url)[1].lower() # file extension
+		stem, ext = os.path.splitext(url)
+		if ext.lower() in COMPRESSED_DOT_FILE_EXTENSIONS:
+			candidates = [url, stem] + [stem + e for e in COMPRESSED_DOT_FILE_EXTENSIONS if e != ext.lower()]
+		else:
+			candidates = [url] + [url + e for e in COMPRESSED_DOT_FILE_EXTENSIONS]
 
-		target_file_is_compressed = ext in COMPRESSED_DOT_FILE_EXTENSIONS
-
-		if target_file_is_compressed and self.cache.decompressDownloads:
-			self._filepath = self._download_compressed_file(url=url, ext=ext, path=path) # <- decompresses file
-			self._filename = p.name
-			return self.filepath
-
-		#status = None
-		# File is not compressed on the remote server.
-		# Rather than read the whole thing into memory,
-		# stream the data straight to a file on disk (making sure there are no errors).
-		try:
-			response = requests.get(url, stream=True) # make connection to remote server
-			destination_file = self.cache.path / self.pathWithinCache() / os.path.basename(url) #self.filename
-			logger.debug(f"A destination_file='{destination_file}'")
-		except requests.exceptions.ConnectionError as err:
-			if "HTTPSConnectionPool" in str(err):
-				if "Max retries exceeded with url" in str(err):
-					raise exc.InternetConnectionError(f"Could not connect to the host '{urllib.parse.urlparse(self.url).hostname}'; exceeded the maximum number of attempts. Are you connected to the internet or could the host be blocked for some reason?")
+		for candidate in candidates:
+			try:
+				response = requests.get(candidate, stream=True) # make connection to remote server
+			except requests.exceptions.ConnectionError as err:
+				if "HTTPSConnectionPool" in str(err):
+					if "Max retries exceeded with url" in str(err):
+						raise exc.InternetConnectionError(f"Could not connect to the host '{urllib.parse.urlparse(candidate).hostname}'; exceeded the maximum number of attempts. Are you connected to the internet or could the host be blocked for some reason?")
+					else:
+						raise NotImplementedError("Handle errors here!")
 				else:
-					raise NotImplementedError("Handle errors here!")
-			else:
-				raise NotImplementedError(f"Error ocurred in attempting to download file at '{url}'. Error: {str(err)}.")
+					raise NotImplementedError(f"Error ocurred in attempting to download file at '{candidate}'. Error: {str(err)}.")
 
-		# check status to remote connection (file found? not found?)
+			if response.status_code != 404:
+				break
+			logger.debug(f"404 File not found (url='{candidate}')")
+		else:
+			raise exc.FileResourceCouldNotBeFound(f"No file found at the URL the resolver gave, nor under another compression; tried: {', '.join(candidates)}")
+
+		# check status to remote connection
 		try:
 			response.raise_for_status() # request "requests.HTTPError" exception if 400 <= status_code <= 600
 		except requests.HTTPError:
-			if response.status_code == 404:
-				logger.debug(f"404 File not found (url='{url}')")
+			raise NotImplementedError(f"Encountered status {response.status_code} in file download request for '{candidate}', but not handled.")
 
-				# File was not found. Try again with common file compression suffixes?
-				file_found = False
-				for ext in COMPRESSED_DOT_FILE_EXTENSIONS:
-					# where are you mr file?
-					if requests.head(url+ext).status_code == 200: # found file
-						url = url + ext
-						file_found = True
+		if candidate != url:
+			logger.warning(f"The Trillian API expected a file to be located at '{url}'; found instead at '{candidate}'.")
 
-						logger.warning(f"The Trillian API expected a file to be located at '{url[0:-len(ext)]}'; found instead at '{url}'.")
-						if self.cache.decompressDownloads:
-							self._filepath = self._download_compressed_file(url=url, ext=ext, path=path)
-							self._filename = p.name
-							return self.filepath
-						else:
-							response = requests.get(url, stream=True)
-							self.filename = os.path.basename(url) # update filename to have the compressed extension
-							destination_file = self.cache.path / self.pathWithinCache() / self._filename
-							logger.debug(f"destination_file={destination_file}")
-							logger.debug(f"url={url}")
-							# download below
-						break
-
-				if file_found is False:
-					logger.warning(f"No file was found as expected at '{url}' or with any known compression extension.")
-					raise exc.FileResourceCouldNotBeFound(f"No file found where the Trillian API service expected to be found (even after looking for compressed versions of the file ('{url}').")
-			else:
-				raise NotImplementedError(f"Encountered status {response.status_code} in file download request, but not handled.")
-
-		# file found, download
-		try:
-			# Ref: https://2.python-requests.org//en/latest/user/quickstart/#raw-response-content
-			#destination_file = self.cache.path / self.pathWithinCache() / self.filename
+		ext = os.path.splitext(candidate)[1].lower()
+		if ext in COMPRESSED_DOT_FILE_EXTENSIONS and self.cache.decompressDownloads:
+			name = self.filename
+			if name.lower().endswith(ext):
+				name = name[:-len(ext)]
+			destination_file = path / name
+			destination_file.write_bytes(self._decompress(data=response.content, ext=ext, url=candidate))
+		else:
+			destination_file = path / os.path.basename(candidate)
 			# stream data straight to disk instead of loading whole file into RAM
+			# Ref: https://2.python-requests.org//en/latest/user/quickstart/#raw-response-content
 			with open(destination_file, mode='wb') as f:
 				for chunk in response.iter_content(chunk_size=io.DEFAULT_BUFFER_SIZE):
 					# chunk_size in bytes
 					f.write(chunk)
 
-			# set file time to that on server
-			set_file_time_to_last_modified(destination_file, response)
-			return destination_file
+		# set file time to that on server
+		set_file_time_to_last_modified(destination_file, response)
+		return destination_file
 
-		except requests.HTTPError as e:
-			# .. todo:: handle different errors appropriately
-			# - URL not found
-			# - network error
-			# - etc.
-			raise NotImplementedError()
-
-	def _download_compressed_file(self, url:str, ext:str, path:os.pathLike) -> os.pathLike:
+	def _decompress(self, data:bytes, ext:str, url:str) -> bytes:
 		'''
-		Download the provided file that's compressed on the remote server and decompress the returned file.
+		Return the contents of a downloaded compressed file.
 
 		This is an internal implementation detail that should not be called outside of this class and is subject to change or removal.
 
-		:param url: the full URL to the file to be downloaded
+		:param data: the compressed bytes
 		:param ext: the file's extension, including the leading fullstop, e.g. `.gz`
-		:param path: the local filesystem path to down the file into
-		:returns: path (including filename) the file was downloaded to
+		:param url: where the data came from
 		'''
-		# File is compressed on remote server. Download and decompress.
-		if ext in [".gz"]:
-			return self._download_gz_file(url=url, path=path)
-		elif ext in [".bz2", ".bzip2"]:
-			return self._download_bz2_file(url=url, path=path)
-		elif ext in [".zip"]:
-			return self._download_zip_file(url=url, path=path)
+		if ext == ".gz":
+			return gzip.decompress(data)
+		elif ext == ".bz2":
+			return bz2.decompress(data)
+		elif ext == ".zip":
+			with ZipFile(file=io.BytesIO(data)) as archive:
+				members = archive.namelist()
+				if len(members) != 1:
+					raise NotImplementedError(f"The zip file at '{url}' holds {len(members)} files; only a zip of one file can be decompressed.")
+				return archive.read(members[0])
 		else:
 			raise NotImplementedError(f"Files compressed with the extension '{ext}' are not yet supported.")
-
-	def _download_gz_file(self, url:str, path:pathlib.Path):
-		'''
-		Private method that downloads a URL that points to a gzip compressed file. Resulting file is decompressed.
-
-		:param url: the URL to download as a string
-		:param path: the local location where to download the file to
-		:returns: path (including filename) the file was downloaded to
-		'''
-		response = requests.get(url=url)
-		try:
-			response.raise_for_status()
-		except requests.HTTPError:
-			if response.status_code == 404:
-				# handle error
-				raise NotImplementedError()
-
-		ext = os.path.splitext(self.url)[1]
-		#fname = self.filename[:-len(ext)]
-		#logger.debug(f"fname={fname}")
-		path_to_write = path / self.filename # the SciDD will have the uncompressed filename
-		logger.debug(f"About to write file to: {path} / {self.filename}")
-
-		with open(path_to_write, 'wb') as f:
-			shutil.copyfileobj(io.BytesIO(gzip.decompress(response.content)), f)
-
-		# set file time to that on server
-		set_file_time_to_last_modified(path_to_write, response)
-
-		return path_to_write
-
-	def _download_bz2_file(self, url:str, path:pathlib.Path):
-		'''
-		Private method that downloads a URL that points to a bz2 compressed file. Resulting file is decompressed.
-
-		:param url: the URL to download as a string
-		:param path: the local location where to download the file to
-		:returns: path (including filename) the file was downloaded to
-		'''
-		response = requests.get(url=url)
-		try:
-			response.raise_for_status()
-		except requests.HTTPError:
-			if response.status_code == 404:
-				# handle error
-				raise NotImplementedError()
-
-		#ext = os.path.splitext(self.url)[1]
-		#fname = filename[:-len(ext)]
-		#logger.debug(f"fname={fname}")
-		path_to_write = path / self.filename # the SciDD will have the uncompressed filename
-		logger.debug(f"About to write file to: {path_to_write}")
-
-		with open(path_to_write, 'wb') as f:
-			shutil.copyfileobj(io.BytesIO(bz2.decompress(response.content)), f)
-
-		set_file_time_to_last_modified(path_to_write, response)
-
-		return path_to_write
-
-	def _download_zip_file(self, url:str, path:pathlib.Path) -> os.pathLike:
-		'''
-		Private method that downloads a URL that points to a zip compressed file. Resulting file is decompressed.
-
-		:param url: the URL to download as a string
-		:param path: the local location where to download the file to
-		:returns: path (including filename) the file was downloaded to
-		'''
-		response = requests.get(url=url)
-		try:
-			response.raise_for_status()
-		except requests.HTTPError:
-			if response.status_code == 404:
-				raise NotImplementedError() # handle error
-
-		#ext = os.path.splitext(self.url)[1]
-		#fname = filename[:-len(ext)]
-		#logger.debug(f"fname={fname}")
-		path_to_write = path / self.filename # the SciDD will have the uncompressed filename
-		logger.debug(f"About to write file to: {path_to_write}")
-
-		# note: zip files can contain multiple files
-		# todo(?) support extracting metadata for multiple files in a zip archive
-		ZipFile.extract(member=ZipFile(file=io.BytesIO(data)), path=path)
-
-		set_file_time_to_last_modified(path_to_write, response)
-
-		return path_to_write

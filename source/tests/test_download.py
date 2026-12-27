@@ -1,0 +1,85 @@
+import bz2
+import gzip
+import io
+import threading
+import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+from scidd.core import SciDD, SciDDCacheManager
+from scidd.core.exc import FileResourceCouldNotBeFound
+
+DATA = b"SIMPLE  =                    T"
+
+def zipped(data):
+	buffer = io.BytesIO()
+	with zipfile.ZipFile(buffer, "w") as z:
+		z.writestr("x.fits", data)
+	return buffer.getvalue()
+
+@pytest.fixture
+def archive():
+	'''A local archive: put bodies in "files"; "/moved/..." redirects to "/...".'''
+	files = {}
+	class Handler(BaseHTTPRequestHandler):
+		def do_GET(self):
+			if self.path.startswith("/moved/"):
+				self.send_response(301)
+				self.send_header("Location", self.path[len("/moved"):])
+				self.end_headers()
+				return
+			body = files.get(self.path)
+			self.send_response(404 if body is None else 200)
+			self.send_header("Content-Length", str(len(body or b"")))
+			self.end_headers()
+			self.wfile.write(body or b"")
+		do_HEAD = do_GET
+		def log_message(self, *args):
+			pass
+	server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+	thread = threading.Thread(target=server.serve_forever)
+	thread.start()
+	yield f"http://127.0.0.1:{server.server_port}", files
+	server.shutdown()
+	thread.join()
+	server.server_close()
+
+def file_resource(url, tmp_path, decompress=False):
+	s = SciDD("scidd:/astro/file/galex/gr6/x.fits")
+	s.cache = SciDDCacheManager(path=tmp_path)
+	s.cache.decompressDownloads = decompress
+	s._url = url
+	return s
+
+@pytest.mark.parametrize("expected_url, served_name, body, decompress, saved_name, saved", [
+	("/x.fits.gz", "/x.fits", DATA, False, "x.fits", DATA),
+	("/x.fits", "/x.fits.gz", gzip.compress(DATA), False, "x.fits.gz", gzip.compress(DATA)),
+	("/x.fits", "/x.fits.gz", gzip.compress(DATA), True, "x.fits", DATA),
+	("/x.fits.gz", "/x.fits.gz", gzip.compress(DATA), True, "x.fits", DATA),
+	("/x.fits.gz", "/x.fits.bz2", bz2.compress(DATA), True, "x.fits", DATA),
+	("/x.fits", "/x.fits.zip", zipped(DATA), True, "x.fits", DATA),
+	("/moved/x.fits", "/x.fits.gz", gzip.compress(DATA), False, "x.fits.gz", gzip.compress(DATA)),
+], ids=["remove-gz", "add-gz", "add-gz-decompress", "gz-decompress", "gz-to-bz2", "add-zip-decompress", "redirect"])
+def test_download_tries_other_compressions(archive, tmp_path, expected_url, served_name, body, decompress, saved_name, saved):
+	base, files = archive
+	files[served_name] = body
+	s = file_resource(base + expected_url, tmp_path, decompress)
+
+	path = s.filepath
+
+	assert (path.name, path.read_bytes()) == (saved_name, saved)
+	assert file_resource(base + "/gone", tmp_path, decompress).filepath == path # found in the cache
+
+def test_download_to_a_given_directory(archive, tmp_path):
+	base, files = archive
+	files["/x.fits"] = DATA
+	s = file_resource(base + "/x.fits.gz", tmp_path / "cache")
+
+	assert s.downloadTo(path=tmp_path / "elsewhere") == tmp_path / "elsewhere" / "x.fits"
+
+def test_download_of_a_missing_file_names_what_was_tried(archive, tmp_path):
+	base, _ = archive
+
+	with pytest.raises(FileResourceCouldNotBeFound, match=r"x\.fits\.gz, .*x\.fits, .*x\.fits\.bz2"):
+		file_resource(base + "/x.fits.gz", tmp_path).filepath
