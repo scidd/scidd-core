@@ -455,7 +455,8 @@ class SciDDFileResource:
 		# (nor, when downloads are to be decompressed, a copy that was kept compressed)
 		if path == self.cache.path / self.pathWithinCache() and self.isInCache() \
 		   and (not self.cache.decompressDownloads or (path / self.filename).exists()):
-			return self.filepath
+			# "filepath" may remember a compressed copy from before decompression was asked for
+			return path / self.filename if self.cache.decompressDownloads else self.filepath
 
 		if os.path.lexists(path):
 			# 'lexists' returns True for broken symbolic links;
@@ -478,6 +479,7 @@ class SciDDFileResource:
 			other_paths = [parts.path + e for e in COMPRESSED_DOT_FILE_EXTENSIONS]
 		candidates = [url] + [urllib.parse.urlunsplit(parts._replace(path=p)) for p in other_paths]
 
+		refused = False
 		for candidate in candidates:
 			try:
 				response = requests.get(candidate, stream=True) # make connection to remote server
@@ -491,10 +493,13 @@ class SciDDFileResource:
 					raise NotImplementedError(f"Error ocurred in attempting to download file at '{candidate}'. Error: {str(err)}.")
 
 			# some archives answer 403 for a name they do not have
-			if not (response.status_code == 404 or (response.status_code == 403 and candidate != url)):
+			if response.status_code not in (403, 404):
 				break
+			refused = refused or response.status_code == 403
 			logger.debug(f"{response.status_code} File not found (url='{candidate}')")
 		else:
+			if refused:
+				raise NotImplementedError(f"The archive refused access (status 403), which may also mean it has no such file; tried: {', '.join(candidates)}")
 			raise exc.FileResourceCouldNotBeFound(f"No file found at the URL the resolver gave, nor under another compression; tried: {', '.join(candidates)}")
 
 		# check status to remote connection

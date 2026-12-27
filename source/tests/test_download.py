@@ -94,17 +94,27 @@ def test_download_of_a_missing_file_names_what_was_tried(archive, tmp_path):
 	with pytest.raises(FileResourceCouldNotBeFound, match=r"x\.fits\.gz, .*x\.fits, .*x\.fits\.bz2"):
 		file_resource(base + "/x.fits.gz", tmp_path).filepath
 
-def test_download_passes_a_403_on_another_name(archive, tmp_path):
+@pytest.mark.parametrize("forbidden", [["/x.fits.gz"], ["/x.fits"]], ids=["given-url", "another-name"])
+def test_download_passes_a_403(archive, tmp_path, forbidden):
 	base, files = archive
-	files["/x.fits"], files["/x.fits.bz2"] = FORBIDDEN, bz2.compress(DATA)
+	files.update({name: FORBIDDEN for name in forbidden})
+	files["/x.fits.bz2"] = bz2.compress(DATA)
 
 	assert file_resource(base + "/x.fits.gz", tmp_path).filepath.name == "x.fits.bz2"
+
+def test_download_reports_a_refusal(archive, tmp_path):
+	base, files = archive
+	files["/x.fits.gz"] = FORBIDDEN
+
+	with pytest.raises(NotImplementedError, match="403"):
+		file_resource(base + "/x.fits.gz", tmp_path).filepath
 
 def test_download_decompresses_though_a_compressed_copy_is_cached(archive, tmp_path):
 	base, files = archive
 	files["/x.fits.gz"] = gzip.compress(DATA)
-	file_resource(base + "/x.fits.gz", tmp_path).filepath
+	s = file_resource(base + "/x.fits.gz", tmp_path)
+	s.filepath
+	s.cache.decompressDownloads = True
 
-	path = file_resource(base + "/x.fits.gz", tmp_path, decompress=True).downloadTo()
-
-	assert (path.name, path.read_bytes()) == ("x.fits", DATA)
+	for path in (s.downloadTo(), s.downloadTo()): # fetched, then found in the cache
+		assert (path.name, path.read_bytes()) == ("x.fits", DATA)
