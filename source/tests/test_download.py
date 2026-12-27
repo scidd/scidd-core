@@ -171,7 +171,8 @@ def test_an_empty_cached_file_is_fetched_again(archive, tmp_path):
 @pytest.mark.parametrize("first, second", [
 	(";uniqueid=19980420.n.55", ";uniqueid=20000116.n.55"),
 	(";uniqueid=19980420.n.55#1", ""),
-], ids=["two-scans", "no-uniqueid"])
+	(";uniqueid=19980420.n.55", "#a;b"), # a ";" in the fragment is no parameter
+], ids=["two-scans", "no-uniqueid", "semicolon-in-fragment"])
 def test_2mass_files_of_one_name_are_kept_apart(archive, tmp_path, first, second):
 	base, files = archive
 	files.update({"/a/hi0550138.fits": b"first image", "/b/hi0550138.fits": b"second image"})

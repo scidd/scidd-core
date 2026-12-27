@@ -181,7 +181,8 @@ class SciDDCacheManager(SciDDCacheManagerBase):
 			if unique_id is None:
 				if sci_dd.path.startswith("astro/file/2mass/"):
 					# parameters that do not say "uniqueid" may still tell two files apart
-					if ";" in str(sci_dd):
+					# (scidd-astro reads them up to the fragment, so a query counts)
+					if ";" in str(sci_dd).split("#")[0]:
 						raise ValueError(f"No 'uniqueid' can be read from the parameters of this identifier: '{sci_dd}'")
 					p = f"{p}/no-uniqueid"
 			elif unique_id in ["", ".", ".."] or "/" in unique_id:
