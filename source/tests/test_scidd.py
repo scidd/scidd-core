@@ -12,3 +12,5 @@ def test_set_fragment(sci_dd):
 	assert str(s) == "scidd:/a/b.fits#2"
 	with pytest.raises(ValueError):
 		s.fragment = None # must not write "#None"
+	with pytest.raises(ValueError):
+		s.fragment = "3#4" # would read back as "3"

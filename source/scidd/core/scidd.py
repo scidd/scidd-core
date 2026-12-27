@@ -221,6 +221,8 @@ class SciDD(): #, metaclass=SciDDMetaclass):
 		'''
 		if not isinstance(new_fragment, str):
 			raise ValueError(f"The 'fragment' property must be a string; was given '{type(new_fragment)}'.")
+		if "#" in new_fragment:
+			raise ValueError(f"A fragment cannot contain '#'; was given '{new_fragment}'.")
 		without_old_fragment = self._scidd.split("#")[0]
 		self._scidd = f"{without_old_fragment}#{new_fragment}"
 
