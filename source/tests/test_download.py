@@ -61,7 +61,8 @@ def file_resource(url, tmp_path, decompress=False):
 	("/x.fits", "/x.fits.zip", zipped(DATA), True, "x.fits", DATA),
 	("/moved/x.fits", "/x.fits.gz", gzip.compress(DATA), False, "x.fits.gz", gzip.compress(DATA)),
 	("/x.fits?key=1", "/x.fits.gz?key=1", gzip.compress(DATA), True, "x.fits", DATA),
-], ids=["remove-gz", "add-gz", "add-gz-decompress", "gz-decompress", "gz-to-bz2", "add-zip-decompress", "redirect", "query-string"])
+	("/x.fits?key=1", "/x.fits.gz?key=1", gzip.compress(DATA), False, "x.fits.gz", gzip.compress(DATA)),
+], ids=["remove-gz", "add-gz", "add-gz-decompress", "gz-decompress", "gz-to-bz2", "add-zip-decompress", "redirect", "query-string-decompress", "query-string"])
 def test_download_tries_other_compressions(archive, tmp_path, expected_url, served_name, body, decompress, saved_name, saved):
 	base, files = archive
 	files[served_name] = body
@@ -77,6 +78,7 @@ def test_download_to_a_given_directory(archive, tmp_path):
 	base, files = archive
 	files["/x.fits"] = DATA
 	s = file_resource(base + "/x.fits.gz", tmp_path / "cache")
+	s.filepath # a cached copy must not stand in for the download
 
 	assert s.downloadTo(path=tmp_path / "elsewhere") == tmp_path / "elsewhere" / "x.fits"
 

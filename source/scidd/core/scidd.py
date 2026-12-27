@@ -451,7 +451,8 @@ class SciDDFileResource:
 		elif isinstance(path, str):
 			path = pathlib.Path(path)
 
-		if self.isInCache(): # checks for zero length file; if found, deletes and returns False
+		# a cached copy answers only a download into the cache, not into another directory
+		if path == self.cache.path / self.pathWithinCache() and self.isInCache(): # deletes a zero length file
 			return self.filepath
 
 		if os.path.lexists(path):
@@ -510,7 +511,12 @@ class SciDDFileResource:
 			destination_file = path / name
 			destination_file.write_bytes(self._decompress(data=response.content, ext=ext, url=candidate))
 		else:
-			destination_file = path / os.path.basename(candidate)
+			# A query string is not part of the file's name, where the path gives the name;
+			# otherwise (e.g. a download service) it is what tells two files apart.
+			name = os.path.basename(urllib.parse.urlsplit(candidate).path)
+			if name not in [self.filename] + [self.filename + e for e in COMPRESSED_DOT_FILE_EXTENSIONS]:
+				name = os.path.basename(candidate)
+			destination_file = path / name
 			# stream data straight to disk instead of loading whole file into RAM
 			# Ref: https://2.python-requests.org//en/latest/user/quickstart/#raw-response-content
 			with open(destination_file, mode='wb') as f:
