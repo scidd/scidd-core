@@ -173,8 +173,8 @@ def test_an_empty_cached_file_is_fetched_again(archive, tmp_path):
 	(";uniqueid=19980420.n.55#1", ""),
 	# odd forms from which the resolver reads a "uniqueid" all the same
 	(";a=b?uniqueid=19980420.n.55", ";a=b?uniqueid=20000116.n.55"),
-	("#a;uniqueid=19980420.n.55", ""),
-], ids=["two-scans", "no-uniqueid", "after-a-query", "in-a-fragment"])
+	(";uniqueid=19980420.n.55", "#a;b"), # a ";" in the fragment is no parameter
+], ids=["two-scans", "no-uniqueid", "after-a-query", "semicolon-in-fragment"])
 def test_2mass_files_of_one_name_are_kept_apart(archive, tmp_path, first, second):
 	base, files = archive
 	files.update({"/a/hi0550138.fits": b"first image", "/b/hi0550138.fits": b"second image"})
