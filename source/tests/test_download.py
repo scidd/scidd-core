@@ -171,8 +171,10 @@ def test_an_empty_cached_file_is_fetched_again(archive, tmp_path):
 @pytest.mark.parametrize("first, second", [
 	(";uniqueid=19980420.n.55", ";uniqueid=20000116.n.55"),
 	(";uniqueid=19980420.n.55#1", ""),
-	(";uniqueid=19980420.n.55", "#a;b"), # a ";" in the fragment is no parameter
-], ids=["two-scans", "no-uniqueid", "semicolon-in-fragment"])
+	# odd forms from which the resolver reads a "uniqueid" all the same
+	(";a=b?uniqueid=19980420.n.55", ";a=b?uniqueid=20000116.n.55"),
+	("#a;uniqueid=19980420.n.55", ""),
+], ids=["two-scans", "no-uniqueid", "after-a-query", "in-a-fragment"])
 def test_2mass_files_of_one_name_are_kept_apart(archive, tmp_path, first, second):
 	base, files = archive
 	files.update({"/a/hi0550138.fits": b"first image", "/b/hi0550138.fits": b"second image"})
@@ -188,9 +190,9 @@ def test_2mass_files_of_one_name_are_kept_apart(archive, tmp_path, first, second
 	assert (a.filepath.read_bytes(), b.filepath.read_bytes()) == (b"first image", b"second image")
 	assert shared.read_bytes() == b"old file of an unknown image"
 
-@pytest.mark.parametrize("parameters", ["uniqueid=", "uniqueid=..", "uniqueid=../19980420.n.55", "UniqueID=1", "a=b?uniqueid=1"])
-def test_2mass_parameters_without_a_usable_uniqueid_are_refused(tmp_path, parameters):
-	s = file_resource("http://127.0.0.1:9/x", tmp_path, identifier=f"scidd:/astro/file/2mass/allsky/x.fits;{parameters}")
+@pytest.mark.parametrize("unique_id", ["", "..", "../19980420.n.55"])
+def test_a_uniqueid_that_is_not_a_folder_name_is_refused(tmp_path, unique_id):
+	s = file_resource("http://127.0.0.1:9/x", tmp_path, identifier=f"scidd:/astro/file/2mass/allsky/x.fits;uniqueid={unique_id}")
 
 	with pytest.raises(ValueError):
 		s.filepath

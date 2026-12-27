@@ -175,15 +175,13 @@ class SciDDCacheManager(SciDDCacheManagerBase):
 				p = f"{match.group(1)}/{match.group(2)}"
 
 			# Where filenames are not unique (2MASS), "uniqueid" says which file is meant,
-			# so each value has a folder of its own. An identifier without it must not be
-			# given the dataset's folder, where earlier versions kept files of every value.
-			unique_id = sci_dd.pathParameters(field="uniqueid")
+			# so each value has a folder of its own. It is read as the resolver reads it, so
+			# that no file is fetched for one value and kept under another. An identifier
+			# without it must not be given the dataset's folder, where earlier versions kept
+			# files of every value.
+			unique_id = sci_dd.filenameUniqueIdentifier
 			if unique_id is None:
 				if sci_dd.path.startswith("astro/file/2mass/"):
-					# parameters that do not say "uniqueid" may still tell two files apart
-					# (scidd-astro reads them up to the fragment, so a query counts)
-					if ";" in str(sci_dd).split("#")[0]:
-						raise ValueError(f"No 'uniqueid' can be read from the parameters of this identifier: '{sci_dd}'")
 					p = f"{p}/no-uniqueid"
 			elif unique_id in ["", ".", ".."] or "/" in unique_id:
 				raise ValueError(f"The 'uniqueid' of this identifier is not a valid value: '{sci_dd}'")
