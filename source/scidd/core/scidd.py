@@ -541,11 +541,11 @@ class SciDDFileResource:
 					f.write(chunk)
 			if partial_file.stat().st_size == 0:
 				raise NotImplementedError(f"The file at '{candidate}' is empty.")
-			# set file time to that on server
-			set_file_time_to_last_modified(partial_file, response)
 			os.replace(partial_file, destination_file)
 		finally:
 			partial_file.unlink(missing_ok=True)
+		# set file time to that on server; an unreadable date must not discard the whole file above
+		set_file_time_to_last_modified(destination_file, response)
 
 		if path == self.cache.path / self.pathWithinCache():
 			self._filepath = destination_file # "filepath" is the file just fetched

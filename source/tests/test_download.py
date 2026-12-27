@@ -187,9 +187,21 @@ def test_2mass_files_of_one_name_are_kept_apart(archive, tmp_path, first, second
 	assert (a.filepath.read_bytes(), b.filepath.read_bytes()) == (b"first image", b"second image")
 	assert shared.read_bytes() == b"old file of an unknown image"
 
-@pytest.mark.parametrize("unique_id", ["", "..", "../19980420.n.55"])
-def test_a_uniqueid_that_is_not_a_folder_name_is_refused(tmp_path, unique_id):
-	s = file_resource("http://127.0.0.1:9/x", tmp_path, identifier=f"scidd:/astro/file/2mass/allsky/x.fits;uniqueid={unique_id}")
+@pytest.mark.parametrize("parameters", ["uniqueid=", "uniqueid=..", "uniqueid=../19980420.n.55", "UniqueID=1", "a=b?uniqueid=1"])
+def test_2mass_parameters_without_a_usable_uniqueid_are_refused(tmp_path, parameters):
+	s = file_resource("http://127.0.0.1:9/x", tmp_path, identifier=f"scidd:/astro/file/2mass/allsky/x.fits;{parameters}")
 
 	with pytest.raises(ValueError):
 		s.filepath
+
+def test_an_unreadable_date_does_not_discard_the_download(archive, tmp_path, monkeypatch):
+	base, files = archive
+	files["/x.fits"] = DATA
+	def unreadable(filepath, response):
+		raise ValueError("unreadable date")
+	monkeypatch.setattr("scidd.core.scidd.set_file_time_to_last_modified", unreadable)
+	s = file_resource(base + "/x.fits", tmp_path)
+
+	with pytest.raises(ValueError, match="unreadable date"):
+		s.filepath
+	assert s.filepath.read_bytes() == DATA

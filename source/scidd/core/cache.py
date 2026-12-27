@@ -180,6 +180,9 @@ class SciDDCacheManager(SciDDCacheManagerBase):
 			unique_id = sci_dd.pathParameters(field="uniqueid")
 			if unique_id is None:
 				if sci_dd.path.startswith("astro/file/2mass/"):
+					# parameters that do not say "uniqueid" may still tell two files apart
+					if ";" in str(sci_dd):
+						raise ValueError(f"No 'uniqueid' can be read from the parameters of this identifier: '{sci_dd}'")
 					p = f"{p}/no-uniqueid"
 			elif unique_id in ["", ".", ".."] or "/" in unique_id:
 				raise ValueError(f"The 'uniqueid' of this identifier is not a valid value: '{sci_dd}'")
