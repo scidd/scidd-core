@@ -452,7 +452,9 @@ class SciDDFileResource:
 			path = pathlib.Path(path)
 
 		# a cached copy answers only a download into the cache, not into another directory
-		if path == self.cache.path / self.pathWithinCache() and self.isInCache(): # deletes a zero length file
+		# (nor, when downloads are to be decompressed, a copy that was kept compressed)
+		if path == self.cache.path / self.pathWithinCache() and self.isInCache() \
+		   and (not self.cache.decompressDownloads or (path / self.filename).exists()):
 			return self.filepath
 
 		if os.path.lexists(path):
@@ -488,9 +490,10 @@ class SciDDFileResource:
 				else:
 					raise NotImplementedError(f"Error ocurred in attempting to download file at '{candidate}'. Error: {str(err)}.")
 
-			if response.status_code != 404:
+			# some archives answer 403 for a name they do not have
+			if not (response.status_code == 404 or (response.status_code == 403 and candidate != url)):
 				break
-			logger.debug(f"404 File not found (url='{candidate}')")
+			logger.debug(f"{response.status_code} File not found (url='{candidate}')")
 		else:
 			raise exc.FileResourceCouldNotBeFound(f"No file found at the URL the resolver gave, nor under another compression; tried: {', '.join(candidates)}")
 

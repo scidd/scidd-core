@@ -11,6 +11,7 @@ from scidd.core import SciDD, SciDDCacheManager
 from scidd.core.exc import FileResourceCouldNotBeFound
 
 DATA = b"SIMPLE  =                    T"
+FORBIDDEN = b"403"
 
 def zipped(data):
 	buffer = io.BytesIO()
@@ -30,10 +31,15 @@ def archive():
 				self.end_headers()
 				return
 			body = files.get(self.path)
-			self.send_response(404 if body is None else 200)
-			self.send_header("Content-Length", str(len(body or b"")))
+			status = 200
+			if body is None:
+				status, body = 404, b""
+			elif body == FORBIDDEN:
+				status, body = 403, b""
+			self.send_response(status)
+			self.send_header("Content-Length", str(len(body)))
 			self.end_headers()
-			self.wfile.write(body or b"")
+			self.wfile.write(body)
 		do_HEAD = do_GET
 		def log_message(self, *args):
 			pass
@@ -87,3 +93,18 @@ def test_download_of_a_missing_file_names_what_was_tried(archive, tmp_path):
 
 	with pytest.raises(FileResourceCouldNotBeFound, match=r"x\.fits\.gz, .*x\.fits, .*x\.fits\.bz2"):
 		file_resource(base + "/x.fits.gz", tmp_path).filepath
+
+def test_download_passes_a_403_on_another_name(archive, tmp_path):
+	base, files = archive
+	files["/x.fits"], files["/x.fits.bz2"] = FORBIDDEN, bz2.compress(DATA)
+
+	assert file_resource(base + "/x.fits.gz", tmp_path).filepath.name == "x.fits.bz2"
+
+def test_download_decompresses_though_a_compressed_copy_is_cached(archive, tmp_path):
+	base, files = archive
+	files["/x.fits.gz"] = gzip.compress(DATA)
+	file_resource(base + "/x.fits.gz", tmp_path).filepath
+
+	path = file_resource(base + "/x.fits.gz", tmp_path, decompress=True).downloadTo()
+
+	assert (path.name, path.read_bytes()) == ("x.fits", DATA)
