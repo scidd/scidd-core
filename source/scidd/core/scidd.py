@@ -463,7 +463,7 @@ class SciDDFileResource:
 			if path.exists() is False:
 				raise Exception(f"Tried to set up a cache directory but found what appears to be a broken symbolic link: '{path}'")
 		else:
-			path.mkdir(parents=True)
+			path.mkdir(parents=True, exist_ok=True) # another process may have just made it
 
 		# Archives change what they compress, so a file that is not at the given URL
 		# is looked for under other compressions, or none, before giving up.

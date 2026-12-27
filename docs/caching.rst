@@ -39,7 +39,9 @@ directly into ``astro/2mass/allsky/`` are never read, since any of them may be a
 deleted by hand.
 
 A download is written to a temporary ``.part`` file and renamed when it is complete. A ``.part`` file left
-by a process that was killed is never read and can be deleted.
+by a process that was killed is never read and can be deleted. A transfer that stops early is noticed when
+the server states the length of the file or sends it in chunks; from a server that does neither, a short file
+cannot be told from a whole one.
 
 A file that an earlier version left cut short cannot be told from a whole one (an empty file excepted, which
 is fetched again). If a cached file does not read correctly, delete it and it is fetched again;

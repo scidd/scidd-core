@@ -84,13 +84,16 @@ def test_download_tries_other_compressions(archive, tmp_path, expected_url, serv
 	assert (path.name, path.read_bytes()) == (saved_name, saved)
 	assert file_resource(base + "/gone", tmp_path, decompress).filepath == path # found in the cache
 
-def test_download_to_a_given_directory(archive, tmp_path):
+def test_download_to_a_given_directory(archive, tmp_path, monkeypatch):
 	base, files = archive
 	files["/x.fits"] = DATA
 	s = file_resource(base + "/x.fits.gz", tmp_path / "cache")
 	s.filepath # a cached copy must not stand in for the download
 
 	assert s.downloadTo(path=tmp_path / "elsewhere") == tmp_path / "elsewhere" / "x.fits"
+	# another process makes the folder between the look for it and the making of it
+	monkeypatch.setattr("os.path.lexists", lambda path: False)
+	assert s.downloadTo(path=tmp_path / "elsewhere").read_bytes() == DATA
 
 def test_download_of_a_missing_file_names_what_was_tried(archive, tmp_path):
 	base, _ = archive
