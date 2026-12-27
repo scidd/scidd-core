@@ -219,10 +219,10 @@ class SciDD(): #, metaclass=SciDDMetaclass):
 		'''
 		Add the provided string as a fragment to this SciDD.
 		'''
-		if "#" in self._scidd:
-			# already has a fragment
-			self._scidd = self._scidd.sciDDWithoutFragment()
-		self._scidd = "#".join(self._scidd, new_fragment)
+		if not isinstance(new_fragment, str):
+			raise ValueError(f"The 'fragment' property must be a string; was given '{type(new_fragment)}'.")
+		without_old_fragment = self._scidd.split("#")[0]
+		self._scidd = f"{without_old_fragment}#{new_fragment}"
 
 	def sciDDWithoutFragment(self) -> SciDD:
 		'''
