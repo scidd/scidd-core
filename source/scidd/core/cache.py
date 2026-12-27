@@ -179,7 +179,7 @@ class SciDDCacheManager(SciDDCacheManagerBase):
 			# given the dataset's folder, where earlier versions kept files of every value.
 			unique_id = sci_dd.pathParameters(field="uniqueid")
 			if unique_id is None:
-				if not getattr(sci_dd, "filenamesUniqueInDataset", True):
+				if sci_dd.path.startswith("astro/file/2mass/"):
 					p = f"{p}/no-uniqueid"
 			elif unique_id in ["", ".", ".."] or "/" in unique_id:
 				raise ValueError(f"The 'uniqueid' of this identifier is not a valid value: '{sci_dd}'")
