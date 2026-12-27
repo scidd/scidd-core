@@ -89,11 +89,11 @@ class API(metaclass=SingletonMeta):
 			elif status_code == 500: # "Server Error"
 				# a problem occurred on the server returning the response
 				raise ErrorInAccessingAPI("\n".join([
-					f"An error occurred on the server in accessing the API.",
+					f"An error occurred on the server (HTTP 500) in accessing the API.",
 					f"Please contact Demitri Muna <demitri.muna@utsa.edu> with this full error message.",
 					f"URL: {response.url}",
 					"Response:",
-					f"{json.dumps(response.json(), indent=4)}"
+					response.text # not always JSON
 				]))
 			else:
 				raise Exception(f"Unhandled HTTP error status code: {status_code}")
