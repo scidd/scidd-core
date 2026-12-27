@@ -68,7 +68,8 @@ def file_resource(url, tmp_path, decompress=False):
 	("/moved/x.fits", "/x.fits.gz", gzip.compress(DATA), False, "x.fits.gz", gzip.compress(DATA)),
 	("/x.fits?key=1", "/x.fits.gz?key=1", gzip.compress(DATA), True, "x.fits", DATA),
 	("/x.fits?key=1", "/x.fits.gz?key=1", gzip.compress(DATA), False, "x.fits.gz", gzip.compress(DATA)),
-], ids=["remove-gz", "add-gz", "add-gz-decompress", "gz-decompress", "gz-to-bz2", "add-zip-decompress", "redirect", "query-string-decompress", "query-string"])
+	("/dl?file=x.fits.gz", "/dl?file=x.fits.gz", gzip.compress(DATA), True, "x.fits", DATA),
+], ids=["remove-gz", "add-gz", "add-gz-decompress", "gz-decompress", "gz-to-bz2", "add-zip-decompress", "redirect", "query-string-decompress", "query-string", "download-service"])
 def test_download_tries_other_compressions(archive, tmp_path, expected_url, served_name, body, decompress, saved_name, saved):
 	base, files = archive
 	files[served_name] = body
@@ -77,7 +78,6 @@ def test_download_tries_other_compressions(archive, tmp_path, expected_url, serv
 	path = s.filepath
 
 	assert (path.name, path.read_bytes()) == (saved_name, saved)
-	assert s.isInCache()
 	assert file_resource(base + "/gone", tmp_path, decompress).filepath == path # found in the cache
 
 def test_download_to_a_given_directory(archive, tmp_path):
@@ -118,3 +118,16 @@ def test_download_decompresses_though_a_compressed_copy_is_cached(archive, tmp_p
 
 	for path in (s.downloadTo(), s.downloadTo()): # fetched, then found in the cache
 		assert (path.name, path.read_bytes()) == ("x.fits", DATA)
+	assert s.filepath == path
+
+def test_download_does_not_take_a_compressed_copy_as_this_file(archive, tmp_path):
+	# 2MASS identifiers that differ only in "uniqueid" share a cache path, and a cut
+	# download leaves a short file there: downloadTo must fetch, not trust the name
+	base, files = archive
+	files["/x.fits.gz"] = b"first"
+	s = file_resource(base + "/x.fits.gz", tmp_path)
+	s.filepath
+	files["/x.fits.gz"] = b"second"
+
+	assert not s.isInCache()
+	assert s.downloadTo().read_bytes() == b"second"

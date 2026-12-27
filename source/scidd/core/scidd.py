@@ -411,15 +411,14 @@ class SciDDFileResource:
 		'''
 		# If the file is found, sets self._filepath if not already set.
 		full_path = self.cache.path / self.pathWithinCache() / self.filename
-		# the same names "filepath" accepts: the file may have been kept compressed
-		for path in [full_path] + [full_path.parent / f"{full_path.name}{ext}" for ext in COMPRESSED_DOT_FILE_EXTENSIONS]:
-			if path.exists():
-				if path.stat().st_size == 0:
-					# possible error in earlier run
-					path.unlink(missing_ok=True) # delete zero length file (won't be missing here!)
-				else:
-					return True
-		return False
+		if full_path.exists():
+			if full_path.stat().st_size == 0:
+				# possible error in earlier run
+				full_path.unlink(missing_ok=True) # delete zero length file (won't be missing here!)
+				return False
+			return True
+		else:
+			return False
 
 	@property
 	def uncompressedSize(self) -> astropy.units.quantity.Quantity:
@@ -452,11 +451,8 @@ class SciDDFileResource:
 			path = pathlib.Path(path)
 
 		# a cached copy answers only a download into the cache, not into another directory
-		# (nor, when downloads are to be decompressed, a copy that was kept compressed)
-		if path == self.cache.path / self.pathWithinCache() and self.isInCache() \
-		   and (not self.cache.decompressDownloads or (path / self.filename).exists()):
-			# "filepath" may remember a compressed copy from before decompression was asked for
-			return path / self.filename if self.cache.decompressDownloads else self.filepath
+		if path == self.cache.path / self.pathWithinCache() and self.isInCache(): # deletes a zero length file
+			return path / self.filename
 
 		if os.path.lexists(path):
 			# 'lexists' returns True for broken symbolic links;
@@ -512,6 +508,8 @@ class SciDDFileResource:
 			logger.warning(f"The Trillian API expected a file to be located at '{url}'; found instead at '{candidate}'.")
 
 		ext = os.path.splitext(urllib.parse.urlsplit(candidate).path)[1].lower()
+		if ext not in COMPRESSED_DOT_FILE_EXTENSIONS:
+			ext = os.path.splitext(candidate)[1].lower() # a download service names the file in the query
 		if ext in COMPRESSED_DOT_FILE_EXTENSIONS and self.cache.decompressDownloads:
 			name = self.filename
 			if name.lower().endswith(ext):
@@ -534,6 +532,8 @@ class SciDDFileResource:
 
 		# set file time to that on server
 		set_file_time_to_last_modified(destination_file, response)
+		if path == self.cache.path / self.pathWithinCache():
+			self._filepath = destination_file # "filepath" is the file just fetched
 		return destination_file
 
 	def _decompress(self, data:bytes, ext:str, url:str) -> bytes:
